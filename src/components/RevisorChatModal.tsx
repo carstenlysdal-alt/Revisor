@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type {
+  Bilag,
   BrugerProfil,
   ChatBesked,
   Fradrag,
@@ -30,6 +31,7 @@ interface Props {
   onGemJob: (job: Job) => Promise<unknown>;
   onGemFradrag: (fradrag: Fradrag) => Promise<unknown>;
   onGemInvestering: (inv: Investering) => Promise<unknown>;
+  onNytBilag?: (bilag: Bilag) => void;
   /** Sat når chatten åbnes fra forsidens spørgeboks, med teksten der skal sendes med det samme. */
   startBesked?: string | null;
   onStartBeskedForbrugt?: () => void;
@@ -68,6 +70,7 @@ export function RevisorChatModal({
   onGemJob,
   onGemFradrag,
   onGemInvestering,
+  onNytBilag,
   startBesked,
   onStartBeskedForbrugt,
   onGaaTil,
@@ -381,6 +384,7 @@ export function RevisorChatModal({
                           onGemJob={onGemJob}
                           onGemFradrag={onGemFradrag}
                           onGemInvestering={onGemInvestering}
+                          onNytBilag={onNytBilag}
                           bekraeftSignal={bekraeftSignal}
                           onGemt={(info) => {
                             setAktivtForslagIndeks(null);

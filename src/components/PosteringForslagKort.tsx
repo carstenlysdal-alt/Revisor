@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  Bilag,
   BrugerProfil,
   Fradrag,
   IndkomstAar,
@@ -24,7 +25,8 @@ import {
 } from '../lib/posteringKladde';
 import { Advarsel, Afkrydsning, BeloebFelt, Datofelt, Felt, Knap, Tekstfelt, Vaelger } from './ui';
 import { AdresseInput } from './AdresseInput';
-import { api } from '../lib/api';
+import { api, filTilBase64 } from '../lib/api';
+import { Paperclip, X } from 'lucide-react';
 
 interface Props {
   forslag: PosteringForslag;
@@ -34,6 +36,8 @@ interface Props {
   onGemJob: (job: Job) => Promise<unknown>;
   onGemFradrag: (fradrag: Fradrag) => Promise<unknown>;
   onGemInvestering: (inv: Investering) => Promise<unknown>;
+  /** Et bilag er lagt op fra kortet, så resten af appen kender det med det samme. */
+  onNytBilag?: (bilag: Bilag) => void;
   /** Kaldes efter en vellykket gemning med info om posten, så chatten kan kvittere og give genvej. */
   onGemt: (info?: { klassifikation: PosteringForslag['klassifikation']; titel: string }) => void;
   onForkast: () => void;
@@ -79,6 +83,7 @@ export function PosteringForslagKort({
   onGemJob,
   onGemFradrag,
   onGemInvestering,
+  onNytBilag,
   onGemt,
   onForkast,
   bekraeftSignal,
@@ -120,6 +125,10 @@ export function PosteringForslagKort({
   const [afstandBesked, setAfstandBesked] = useState<string | null>(null);
   const [gemmer, setGemmer] = useState(false);
   const [fejl, setFejl] = useState<string | null>(null);
+  const [bilagListe, setBilagListe] = useState<Bilag[]>([]);
+  const [uploaderBilag, setUploaderBilag] = useState(false);
+  const [bilagFejl, setBilagFejl] = useState<string | null>(null);
+  const [traekkerOver, setTraekkerOver] = useState(false);
   const sidsteBeregningRef = useRef<{ enkeltTurKm: number; turReturKm: number } | null>(null);
 
   const beregnAfstand = async (overstyrTurRetur?: boolean) => {
@@ -206,6 +215,32 @@ export function PosteringForslagKort({
     }
   };
 
+  const laegBilagOp = async (filer: FileList | File[]) => {
+    const valgte = Array.from(filer);
+    if (valgte.length === 0) return;
+    setBilagFejl(null);
+    setUploaderBilag(true);
+    try {
+      for (const fil of valgte) {
+        const svar = await api.uploadBilag({
+          data: await filTilBase64(fil),
+          mimeType: fil.type || 'application/pdf',
+          filnavn: fil.name,
+        });
+        onNytBilag?.(svar.bilag);
+        // En dublet er den samme fil, som allerede ligger i arkivet. Den
+        // knyttes til posten i stedet for at blive afvist.
+        setBilagListe((b) => (b.some((x) => x.id === svar.bilag.id) ? b : [...b, svar.bilag]));
+      }
+    } catch (err) {
+      setBilagFejl(err instanceof Error ? err.message : 'Filen kunne ikke lægges op.');
+    } finally {
+      setUploaderBilag(false);
+    }
+  };
+
+  const bilagIds = bilagListe.map((b) => b.id);
+
   const kanGemme =
     kanGemmeKladde(forslag.klassifikation, tekst) && !valgtIndkomstAar?.laast;
 
@@ -226,15 +261,15 @@ export function PosteringForslagKort({
     try {
       let gemtTitel = forslag.besked;
       if (forslag.klassifikation === 'JOB') {
-        const nyt = byggJobFraKladde(tekst, flag, valgtIndkomstAarId, []);
+        const nyt = byggJobFraKladde(tekst, flag, valgtIndkomstAarId, bilagIds);
         gemtTitel = nyt.hvervgiver || gemtTitel;
         await onGemJob({ id: `job-${Date.now()}`, ...nyt });
       } else if (forslag.klassifikation === 'FRADRAG') {
-        const nyt = byggFradragFraKladde(tekst, valgtIndkomstAarId, []);
+        const nyt = byggFradragFraKladde(tekst, valgtIndkomstAarId, bilagIds);
         gemtTitel = nyt.beskrivelse || gemtTitel;
         await onGemFradrag({ id: `fradrag-${Date.now()}`, ...nyt });
       } else {
-        const nyt = byggInvesteringFraKladde(tekst, valgtIndkomstAarId, []);
+        const nyt = byggInvesteringFraKladde(tekst, valgtIndkomstAarId, bilagIds);
         gemtTitel = nyt.titel || gemtTitel;
         await onGemInvestering({ id: `inv-${Date.now()}`, ...nyt });
       }
@@ -597,10 +632,81 @@ export function PosteringForslagKort({
         </div>
       )}
 
+      {forslag.bilagBehov && (
+        <div
+          className={`overgang mt-4 border-t border-rule pt-3 ${traekkerOver ? 'bg-sunk' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setTraekkerOver(true);
+          }}
+          onDragLeave={() => setTraekkerOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setTraekkerOver(false);
+            void laegBilagOp(e.dataTransfer.files);
+          }}
+        >
+          <p className="truncate text-2xs font-medium uppercase tracking-wide text-ink-faint">
+            Bilag til {forslag.bilagBehov}
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            Har du kvitteringen eller bilaget? Læg det op her.
+          </p>
+
+          {bilagListe.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {bilagListe.map((b) => (
+                <li key={b.id} className="flex items-center gap-2 text-xs text-ink">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{b.filnavn}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBilagListe((l) => l.filter((x) => x.id !== b.id))}
+                    className="text-ink-faint hover:text-negative"
+                    aria-label={`Fjern ${b.filnavn} fra posten`}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <label className="overgang inline-flex cursor-pointer items-center gap-1.5 border border-rule-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-sunk focus-within:ring-2 focus-within:ring-ink">
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,application/pdf,image/*"
+                className="sr-only"
+                disabled={uploaderBilag}
+                onChange={(e) => {
+                  if (e.target.files) void laegBilagOp(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+              {uploaderBilag ? 'Lægger op…' : bilagListe.length > 0 ? 'Tilføj flere' : 'Vælg bilag'}
+            </label>
+            <span className="text-2xs text-ink-faint">
+              {bilagListe.length === 0
+                ? 'Eller træk filen hertil. Har du det ikke, kan du godkende uden.'
+                : 'PDF, PNG, JPG, WEBP eller HEIC.'}
+            </span>
+          </div>
+
+          {bilagFejl && (
+            <p role="alert" className="mt-2 text-2xs text-negative">
+              {bilagFejl}
+            </p>
+          )}
+        </div>
+      )}
+
       {fejl && <p className="mt-3 text-2xs text-negative">{fejl}</p>}
 
       <div className="mt-4 flex justify-end gap-2 border-t border-rule pt-3">
-        <Knap art="primaer" onClick={godkend} disabled={gemmer || !kanGemme}>
+        <Knap art="primaer" onClick={godkend} disabled={gemmer || uploaderBilag || !kanGemme}>
           {gemmer ? 'Gemmer' : 'Godkend og opret'}
         </Knap>
       </div>

@@ -43,6 +43,11 @@ const VAERKTOEJER: OpenAI.Chat.ChatCompletionTool[] = [
             type: 'string',
             description: 'Kort, dansk tekst til chatboblen, der opsummerer udkastet.',
           },
+          bilagBehov: {
+            type: ['string', 'null'],
+            description:
+              'Kort navneord for udgiften, der skal ligge et bilag til (fx parkering, frokost, udlæg, broafgift). Sæt det ved enhver udgift brugeren nævner, også ved siden af et honorarjob. Udelades ved rene honorarer og kørsel. Brugerfladen beder så om bilaget med det samme.',
+          },
           job: JOB_JSON_SKEMA,
           fradrag: FRADRAG_JSON_SKEMA,
           investering: INVESTERING_JSON_SKEMA,

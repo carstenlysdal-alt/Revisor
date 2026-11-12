@@ -41,10 +41,57 @@ export function rensPosteringForslag(raa: RaaPosteringForslag): PosteringForslag
   return {
     klassifikation: raa.klassifikation,
     besked: rensProsa(raa.besked),
+    ...(raa.bilagBehov ? { bilagBehov: raa.bilagBehov } : {}),
     job: rensGruppe(raa.job),
     fradrag: rensGruppe(raa.fradrag),
     investering: rensGruppe(raa.investering),
   } as PosteringForslag;
+}
+
+/**
+ * Finder ud af, om der skal spørges til et bilag, og hvad udgiften hedder.
+ *
+ * En udgift (fradrag eller investering) har altid et bilag, så dér spørges der
+ * altid. På et job spørges der kun, når brugeren selv nævner en udgift ved
+ * siden af honoraret: parkering, frokost, udlæg og lignende. Modellen
+ * markerer det selv, men en glemt markering må ikke betyde, at bilaget aldrig
+ * bliver spurgt til. En negation lige før ordet ("ingen parkering", "gratis
+ * frokost") tæller ikke.
+ */
+const IKKE_FORAN = '(?<!\\b(?:ingen|uden|gratis|ikke)\\s)';
+const UDGIFTSORD = new RegExp(
+  `${IKKE_FORAN}\\b(parkering\\w*|p-?billet\\w*|p-?afgift\\w*|parkeret|parkerede|frokost\\w*|morgenmad|middag\\w*|aftensmad|broafgift\\w*|taxa\\w*|færge\\w*|udlæg\\w*|udlaeg\\w*|lagt\\s+(?:selv\\s+)?ud|lagde\\s+(?:selv\\s+)?ud|udlagt|forstrakt)\\b`,
+  'i'
+);
+
+const UDGIFTSNAVN: [RegExp, string][] = [
+  [/^(?:parker|p-?billet|p-?afgift)/i, 'parkering'],
+  [/^frokost/i, 'frokost'],
+  [/^(?:morgenmad|middag|aftensmad)/i, 'mad'],
+  [/^broafgift/i, 'broafgift'],
+  [/^taxa/i, 'taxa'],
+  [/^færge/i, 'færge'],
+];
+
+export function opdagBilagBehov(tekst: string | undefined | null): string | null {
+  if (!tekst) return null;
+  const fund = UDGIFTSORD.exec(tekst)?.[1];
+  if (!fund) return null;
+  return UDGIFTSNAVN.find(([m]) => m.test(fund))?.[1] ?? 'udlæg';
+}
+
+export function bilagBehovForForslag(
+  forslag: PosteringForslag,
+  brugerbesked: string | undefined | null
+): string | null {
+  if (forslag.bilagBehov) return forslag.bilagBehov;
+  if (forslag.klassifikation === 'FRADRAG') {
+    return forslag.fradrag?.beskrivelse?.vaerdi?.toString().trim() || 'udgiften';
+  }
+  if (forslag.klassifikation === 'INVESTERING') {
+    return forslag.investering?.titel?.vaerdi?.toString().trim() || 'indkøbet';
+  }
+  return opdagBilagBehov(brugerbesked);
 }
 
 export function navnForForslag(forslag: PosteringForslag): string {
@@ -89,6 +136,9 @@ export function fletForslag(
   return {
     klassifikation: nyt.klassifikation,
     besked: nyt.besked || eksisterende.besked,
+    ...((nyt.bilagBehov ?? eksisterende.bilagBehov)
+      ? { bilagBehov: nyt.bilagBehov ?? eksisterende.bilagBehov }
+      : {}),
     job: fletGruppe(eksisterende.job, nyt.job),
     fradrag: fletGruppe(eksisterende.fradrag, nyt.fradrag),
     investering: fletGruppe(eksisterende.investering, nyt.investering),

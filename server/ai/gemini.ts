@@ -139,6 +139,12 @@ const FORESLAA_POSTERING: FunctionDeclaration = {
         type: Type.STRING,
         description: 'Kort, dansk tekst til chatboblen, der opsummerer udkastet.',
       },
+      bilagBehov: {
+        type: Type.STRING,
+        nullable: true,
+        description:
+          'Kort navneord for udgiften, der skal ligge et bilag til (fx parkering, frokost, udlæg, broafgift). Sæt det ved enhver udgift brugeren nævner, også ved siden af et honorarjob. Udelades ved rene honorarer og kørsel. Brugerfladen beder så om bilaget med det samme.',
+      },
       job: { type: Type.OBJECT, nullable: true, properties: JOB_FELTER },
       fradrag: { type: Type.OBJECT, nullable: true, properties: FRADRAG_FELTER },
       investering: { type: Type.OBJECT, nullable: true, properties: INVESTERING_FELTER },

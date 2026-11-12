@@ -6,6 +6,7 @@ import { getUdbyder, udbyderStatus } from '../ai/faktor';
 import { ManglendeApiNoegleError } from '../ai/udbyder';
 import { PdfUdenTekstError } from '../ai/pdf';
 import { rensProsa } from '../ai/rens';
+import { bilagBehovForForslag } from '../ai/normaliser';
 
 /** Hvor mange tidligere beskeder der hentes med som hukommelse til hvert chat-kald. */
 const HISTORIK_TIL_HUKOMMELSE = 20;
@@ -174,6 +175,11 @@ export function aiRoutes(repo: Repository, arkiv: BilagsLager): Router {
         // som når "Godkend"-knappen klikkes.
         send('bekraeft', {});
       } else if (svar.forslag) {
+        // Udgifter har altid et bilag. På et job spørges der, når brugeren
+        // selv nævner parkering, frokost, udlæg og lignende.
+        const behov = bilagBehovForForslag(svar.forslag, sidsteBrugerbesked?.indhold);
+        if (behov) svar.forslag.bilagBehov = behov;
+        else delete svar.forslag.bilagBehov;
         const besked = rensProsa(svar.forslag.besked);
         send('forslag', { besked, forslag: svar.forslag });
         await gemTilHistorik('assistent', besked);

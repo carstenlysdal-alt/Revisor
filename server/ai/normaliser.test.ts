@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { rensAnalyse, rensPosteringForslag, fletForslag } from './normaliser';
+import {
+  rensAnalyse,
+  rensPosteringForslag,
+  fletForslag,
+  opdagBilagBehov,
+  bilagBehovForForslag,
+} from './normaliser';
 import { BilagsAnalyseSkema, PosteringForslagSkema } from './skema';
 
 describe('rensPosteringForslag', () => {
@@ -98,5 +104,90 @@ describe('rensAnalyse (regression — uændret af de nye tilføjelser)', () => {
     const rent = rensAnalyse(raa);
     expect(rent.revisorNotat).toBe('Fuldt fradrag i rubrik 29.');
     expect(rent.fradrag?.beskrivelse.vaerdi).toBe('Parkering');
+  });
+});
+
+describe('bilagBehov', () => {
+  it('læser modellens navn for udgiften og dropper tomme værdier', () => {
+    const frokost = PosteringForslagSkema.parse({
+      klassifikation: 'JOB',
+      besked: 'x',
+      bilagBehov: ' "frokost" ',
+    });
+    expect(rensPosteringForslag(frokost).bilagBehov).toBe('frokost');
+
+    for (const tom of ['', 'null', null, 5]) {
+      const intet = PosteringForslagSkema.parse({
+        klassifikation: 'JOB',
+        besked: 'x',
+        bilagBehov: tom,
+      });
+      expect(rensPosteringForslag(intet)).not.toHaveProperty('bilagBehov');
+    }
+  });
+
+  it('bevarer markeringen, når en rettelse flettes ind over udkastet', () => {
+    const gammelt = rensPosteringForslag(
+      PosteringForslagSkema.parse({
+        klassifikation: 'FRADRAG',
+        besked: 'Frokost',
+        bilagBehov: 'frokost',
+        fradrag: { beskrivelse: { vaerdi: 'Frokost', sikkerhed: 0.9 } },
+      })
+    );
+    const nyt = rensPosteringForslag(
+      PosteringForslagSkema.parse({
+        klassifikation: 'FRADRAG',
+        besked: 'Beløb rettet',
+        fradrag: { fakturaBeloeb: { vaerdi: 85, sikkerhed: 0.9 } },
+      })
+    );
+
+    expect(fletForslag(gammelt, nyt).bilagBehov).toBe('frokost');
+  });
+});
+
+describe('opdagBilagBehov', () => {
+  it('finder udgifter i brugerens egen besked', () => {
+    expect(opdagBilagBehov('Spillede i Aarhus, parkering var 85 kr.')).toBe('parkering');
+    expect(opdagBilagBehov('Betalte P-billet ved Vega')).toBe('parkering');
+    expect(opdagBilagBehov('Købte frokost til bandet')).toBe('frokost');
+    expect(opdagBilagBehov('Jeg har haft et udlæg til gaffa på 120 kr.')).toBe('udlæg');
+    expect(opdagBilagBehov('Lagde selv ud for kabler')).toBe('udlæg');
+  });
+
+  it('spørger ikke, når der ingen udgift er nævnt', () => {
+    expect(opdagBilagBehov('Spillede for Jazzhus, fik 3000 kr., kørte selv derover')).toBeNull();
+    expect(opdagBilagBehov('Der var ingen parkering at betale')).toBeNull();
+    expect(opdagBilagBehov('Gratis frokost ved spillestedet')).toBeNull();
+    expect(opdagBilagBehov('')).toBeNull();
+    expect(opdagBilagBehov(undefined)).toBeNull();
+  });
+});
+
+describe('bilagBehovForForslag', () => {
+  const forslag = (raa: object) =>
+    rensPosteringForslag(PosteringForslagSkema.parse({ besked: 'x', ...raa }));
+
+  it('spørger altid ved en ren udgift, med udgiftens egen beskrivelse som navn', () => {
+    expect(
+      bilagBehovForForslag(
+        forslag({ klassifikation: 'FRADRAG', fradrag: { beskrivelse: { vaerdi: 'Mikrofonstativ', sikkerhed: 0.9 } } }),
+        'Købt et mikrofonstativ'
+      )
+    ).toBe('Mikrofonstativ');
+    expect(bilagBehovForForslag(forslag({ klassifikation: 'FRADRAG' }), '')).toBe('udgiften');
+  });
+
+  it('spørger ved et job, kun når en udgift er nævnt', () => {
+    const job = forslag({ klassifikation: 'JOB' });
+    expect(bilagBehovForForslag(job, 'Spillede på Vega, fik 4000 kr., frokost 90 kr.')).toBe('frokost');
+    expect(bilagBehovForForslag(job, 'Spillede på Vega, fik 4000 kr.')).toBeNull();
+  });
+
+  it('lader modellens egen markering gå forud', () => {
+    expect(
+      bilagBehovForForslag(forslag({ klassifikation: 'JOB', bilagBehov: 'taxa' }), 'Spillede på Vega')
+    ).toBe('taxa');
   });
 });

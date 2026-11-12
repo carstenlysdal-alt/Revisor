@@ -219,6 +219,12 @@ export const SIKKERHEDSTAERSKEL = 0.75;
 export interface PosteringForslag {
   klassifikation: Exclude<Bilagsklassifikation, 'UKENDT'>;
   besked: string;
+  /**
+   * Kort navn på den udgift, der bør ligge et bilag til ("parkering",
+   * "frokost", "udlæg"). Sat, så beder kortet om bilaget med det samme, i
+   * stedet for at det opdages bagefter.
+   */
+  bilagBehov?: string;
   job?: JobUdtraek;
   fradrag?: FradragUdtraek;
   investering?: InvesteringUdtraek;

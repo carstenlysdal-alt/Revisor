@@ -219,6 +219,12 @@ export const BilagsAnalyseSkema = z.object({
 
 export type RaaBilagsAnalyse = z.infer<typeof BilagsAnalyseSkema>;
 
+export function normaliserBilagBehov(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/^["'\s]+|["'\s.]+$/g, '');
+  return s && s.length <= 40 && s.toLowerCase() !== 'null' ? s : null;
+}
+
 /**
  * Et forslag til en postering, foreslået af chatten via værktøjet
  * foreslaaPostering — samme feltgrupper som bilagsudtrækket, minus alt der
@@ -242,6 +248,8 @@ export const PosteringForslagSkema = z.preprocess(
     klassifikation: z.enum(['JOB', 'FRADRAG', 'INVESTERING']),
     /** Kort, menneskelig tekst modellen selv formulerer til chatboblen. */
     besked: z.coerce.string().nullish().transform((v) => v ?? ''),
+    /** Kort navn på en udgift, der bør have et bilag. */
+    bilagBehov: z.preprocess(normaliserBilagBehov, z.string().nullable()).optional(),
     job: JobUdtraekSkema.nullish().transform((v) => v ?? undefined),
     fradrag: FradragUdtraekSkema.nullish().transform((v) => v ?? undefined),
     investering: InvesteringUdtraekSkema.nullish().transform((v) => v ?? undefined),
