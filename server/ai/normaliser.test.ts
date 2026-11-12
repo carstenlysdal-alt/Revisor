@@ -5,6 +5,7 @@ import {
   fletForslag,
   opdagBilagBehov,
   bilagBehovForForslag,
+  paafoerStandardBooker,
 } from './normaliser';
 import { BilagsAnalyseSkema, PosteringForslagSkema } from './skema';
 
@@ -189,5 +190,35 @@ describe('bilagBehovForForslag', () => {
     expect(
       bilagBehovForForslag(forslag({ klassifikation: 'JOB', bilagBehov: 'taxa' }), 'Spillede på Vega')
     ).toBe('taxa');
+  });
+});
+
+describe('paafoerStandardBooker', () => {
+  const forslag = (raa: object) =>
+    rensPosteringForslag(PosteringForslagSkema.parse({ besked: 'x', ...raa }));
+
+  it('sætter den faste booker på et job uden booker', () => {
+    const ud = paafoerStandardBooker(
+      forslag({ klassifikation: 'JOB', job: { honorar: { vaerdi: 3000, sikkerhed: 0.9 } } }),
+      'Danes Drum Company'
+    );
+    expect(ud.job?.booker?.vaerdi).toBe('Danes Drum Company');
+    expect(ud.job?.honorar.vaerdi).toBe(3000);
+  });
+
+  it('overskriver ikke en booker, brugeren selv har nævnt', () => {
+    const ud = paafoerStandardBooker(
+      forslag({ klassifikation: 'JOB', job: { booker: { vaerdi: 'Vega Booking', sikkerhed: 0.9 } } }),
+      'Danes Drum Company'
+    );
+    expect(ud.job?.booker?.vaerdi).toBe('Vega Booking');
+  });
+
+  it('rører hverken udgifter eller profiler uden fast booker', () => {
+    const udgift = forslag({ klassifikation: 'FRADRAG' });
+    expect(paafoerStandardBooker(udgift, 'Danes Drum Company')).toBe(udgift);
+    const job = forslag({ klassifikation: 'JOB' });
+    expect(paafoerStandardBooker(job, '')).toBe(job);
+    expect(paafoerStandardBooker(job, undefined)).toBe(job);
   });
 });

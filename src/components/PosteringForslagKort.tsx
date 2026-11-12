@@ -10,7 +10,7 @@ import type {
   TransportMiddel,
 } from '../types';
 import { SIKKERHEDSTAERSKEL } from '../types';
-import { kr, talFraFelt } from '../lib/format';
+import { dato, kr, talFraFelt } from '../lib/format';
 import {
   byggFradragFraKladde,
   byggInvesteringFraKladde,
@@ -33,13 +33,24 @@ interface Props {
   indkomstAarId: string;
   indkomstAarListe: IndkomstAar[];
   profil?: BrugerProfil;
+  /** Alle jobs, så en udgift kan knyttes til det job, den hører til. */
+  jobs?: Job[];
+  /** Det job, der senest blev oprettet eller brugt i samtalen. Forvalgt til næste udgift. */
+  foreslaaetJobId?: string;
   onGemJob: (job: Job) => Promise<unknown>;
   onGemFradrag: (fradrag: Fradrag) => Promise<unknown>;
   onGemInvestering: (inv: Investering) => Promise<unknown>;
   /** Et bilag er lagt op fra kortet, så resten af appen kender det med det samme. */
   onNytBilag?: (bilag: Bilag) => void;
   /** Kaldes efter en vellykket gemning med info om posten, så chatten kan kvittere og give genvej. */
-  onGemt: (info?: { klassifikation: PosteringForslag['klassifikation']; titel: string }) => void;
+  onGemt: (info?: {
+    klassifikation: PosteringForslag['klassifikation'];
+    titel: string;
+    /** Id på den oprettede post. */
+    id: string;
+    /** Det job, en udgift blev knyttet til. */
+    jobId?: string;
+  }) => void;
   onForkast: () => void;
   /**
    * Øges af chatten, når modellen tolker brugerens seneste besked som en
@@ -50,11 +61,15 @@ interface Props {
   bekraeftSignal: number;
 }
 
+/** Kortet siger tydeligt, hvad AI'en har forstået: et job, en udgift eller en investering. */
 const RUBRIK_LABEL: Record<PosteringForslag['klassifikation'], string> = {
-  JOB: 'Honorarjob',
-  FRADRAG: 'Fradrag, rubrik 29',
-  INVESTERING: 'Investering, arkiv',
+  JOB: 'Job · honorar',
+  FRADRAG: 'Udgift · fradrag, rubrik 29',
+  INVESTERING: 'Investering · arkiv',
 };
+
+const jobNavn = (job: Job) =>
+  job.hvervgiver?.trim() || job.booker?.trim() || `Job ${dato(job.startDato)}`;
 
 const sik = (
   gruppe: Record<string, { sikkerhed?: number }> | undefined,
@@ -80,6 +95,8 @@ export function PosteringForslagKort({
   indkomstAarId,
   indkomstAarListe,
   profil,
+  jobs = [],
+  foreslaaetJobId,
   onGemJob,
   onGemFradrag,
   onGemInvestering,
@@ -125,6 +142,23 @@ export function PosteringForslagKort({
   const [afstandBesked, setAfstandBesked] = useState<string | null>(null);
   const [gemmer, setGemmer] = useState(false);
   const [fejl, setFejl] = useState<string | null>(null);
+  // En udgift knyttes til et job: det senest brugte i samtalen, ellers det eneste
+  // job på samme dato. Ellers står der "ingen", og brugeren vælger selv.
+  const [jobId, setJobId] = useState<string>(() => {
+    const iAaret = jobs.filter((j) => j.indkomstAarId === valgtIndkomstAarId);
+    if (foreslaaetJobId && iAaret.some((j) => j.id === foreslaaetJobId)) return foreslaaetJobId;
+    const sammeDag = iAaret.filter((j) => j.startDato === forberedt.tekst.fakturaDato);
+    return sammeDag.length === 1 ? sammeDag[0]!.id : '';
+  });
+  const jobValgmuligheder = useMemo(
+    () =>
+      jobs
+        .filter((j) => j.indkomstAarId === valgtIndkomstAarId)
+        .sort((a, b) => b.startDato.localeCompare(a.startDato)),
+    [jobs, valgtIndkomstAarId]
+  );
+  // Skifter brugeren indkomstår, kan det valgte job høre til et andet år.
+  const gyldigtJobId = jobValgmuligheder.some((j) => j.id === jobId) ? jobId : '';
   const [bilagListe, setBilagListe] = useState<Bilag[]>([]);
   const [uploaderBilag, setUploaderBilag] = useState(false);
   const [bilagFejl, setBilagFejl] = useState<string | null>(null);
@@ -241,6 +275,11 @@ export function PosteringForslagKort({
 
   const bilagIds = bilagListe.map((b) => b.id);
 
+  const standardBooker = (profil?.fastBooker ?? profil?.fastHvervgiver ?? '').trim();
+  const erStandardBooker =
+    standardBooker !== '' &&
+    (tekst.booker ?? '').trim().toLowerCase() === standardBooker.toLowerCase();
+
   const kanGemme =
     kanGemmeKladde(forslag.klassifikation, tekst) && !valgtIndkomstAar?.laast;
 
@@ -260,20 +299,31 @@ export function PosteringForslagKort({
     setFejl(null);
     try {
       let gemtTitel = forslag.besked;
+      let gemtId: string;
+      let gemtJobId: string | undefined;
       if (forslag.klassifikation === 'JOB') {
         const nyt = byggJobFraKladde(tekst, flag, valgtIndkomstAarId, bilagIds);
-        gemtTitel = nyt.hvervgiver || gemtTitel;
-        await onGemJob({ id: `job-${Date.now()}`, ...nyt });
+        gemtTitel = nyt.hvervgiver || nyt.booker || gemtTitel;
+        gemtId = `job-${Date.now()}`;
+        await onGemJob({ id: gemtId, ...nyt });
       } else if (forslag.klassifikation === 'FRADRAG') {
         const nyt = byggFradragFraKladde(tekst, valgtIndkomstAarId, bilagIds);
         gemtTitel = nyt.beskrivelse || gemtTitel;
-        await onGemFradrag({ id: `fradrag-${Date.now()}`, ...nyt });
+        gemtId = `fradrag-${Date.now()}`;
+        gemtJobId = gyldigtJobId || undefined;
+        await onGemFradrag({ id: gemtId, ...nyt, jobId: gemtJobId });
       } else {
         const nyt = byggInvesteringFraKladde(tekst, valgtIndkomstAarId, bilagIds);
         gemtTitel = nyt.titel || gemtTitel;
-        await onGemInvestering({ id: `inv-${Date.now()}`, ...nyt });
+        gemtId = `inv-${Date.now()}`;
+        await onGemInvestering({ id: gemtId, ...nyt });
       }
-      onGemt({ klassifikation: forslag.klassifikation, titel: gemtTitel });
+      onGemt({
+        klassifikation: forslag.klassifikation,
+        titel: gemtTitel,
+        id: gemtId,
+        jobId: gemtJobId,
+      });
     } catch (err) {
       setFejl(err instanceof Error ? err.message : 'Posten kunne ikke gemmes.');
     } finally {
@@ -348,6 +398,18 @@ export function PosteringForslagKort({
                     onChange={(e) => setTekst({ ...tekst, booker: e.target.value })}
                   />
                   <UsikkerMærke sikkerhed={sik(forslag.job as never, 'booker')} />
+                  {erStandardBooker && (
+                    <span className="mt-1 flex items-center gap-2 text-2xs text-ink-faint">
+                      Standard fra din profil
+                      <button
+                        type="button"
+                        onClick={() => setTekst({ ...tekst, booker: '' })}
+                        className="underline underline-offset-4 hover:text-ink"
+                      >
+                        Fjern
+                      </button>
+                    </span>
+                  )}
                 </>
               )}
             </Felt>
@@ -595,6 +657,25 @@ export function PosteringForslagKort({
               </span>
             </div>
           </div>
+          <Felt
+            label="Tilknyttet job"
+            hjaelp={
+              gyldigtJobId
+                ? 'Valgt ud fra datoen eller det job, du lige har arbejdet med. Ret, hvis det ikke passer.'
+                : 'Vælg jobbet, hvis udgiften gælder netop det, fx parkering eller bro. Ellers står den uden job.'
+            }
+          >
+            {(id) => (
+              <Vaelger id={id} value={gyldigtJobId} onChange={(e) => setJobId(e.target.value)}>
+                <option value="">Ingen bestemt jobtilknytning</option>
+                {jobValgmuligheder.map((job) => (
+                  <option key={job.id} value={job.id}>
+                    {dato(job.startDato)} · {jobNavn(job)} · {kr(job.honorar)} kr.
+                  </option>
+                ))}
+              </Vaelger>
+            )}
+          </Felt>
         </div>
       )}
 

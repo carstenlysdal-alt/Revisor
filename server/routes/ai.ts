@@ -6,7 +6,7 @@ import { getUdbyder, udbyderStatus } from '../ai/faktor';
 import { ManglendeApiNoegleError } from '../ai/udbyder';
 import { PdfUdenTekstError } from '../ai/pdf';
 import { rensProsa } from '../ai/rens';
-import { bilagBehovForForslag } from '../ai/normaliser';
+import { bilagBehovForForslag, paafoerStandardBooker } from '../ai/normaliser';
 
 /** Hvor mange tidligere beskeder der hentes med som hukommelse til hvert chat-kald. */
 const HISTORIK_TIL_HUKOMMELSE = 20;
@@ -143,6 +143,16 @@ export function aiRoutes(repo: Repository, arkiv: BilagsLager): Router {
           (beregning as Record<string, unknown>)?.hjemmeadresse ||
           (beregning as Record<string, unknown>)?.bopaelsadresse,
         kommune: profil.kommune || (beregning as Record<string, unknown>)?.kommune,
+        // De seneste jobs, så en udgift kan knyttes til det rigtige job.
+        senesteJobs: [...snapshot.jobs]
+          .sort((a, b) => b.startDato.localeCompare(a.startDato))
+          .slice(0, 8)
+          .map((j) => ({
+            hvervgiver: j.hvervgiver,
+            booker: j.booker || undefined,
+            startDato: j.startDato,
+            honorar: j.honorar,
+          })),
       };
 
       const svar = await getUdbyder().chat(
@@ -175,6 +185,10 @@ export function aiRoutes(repo: Repository, arkiv: BilagsLager): Router {
         // som når "Godkend"-knappen klikkes.
         send('bekraeft', {});
       } else if (svar.forslag) {
+        svar.forslag = paafoerStandardBooker(
+          svar.forslag,
+          profil.fastBooker ?? profil.fastHvervgiver
+        );
         // Udgifter har altid et bilag. På et job spørges der, når brugeren
         // selv nævner parkering, frokost, udlæg og lignende.
         const behov = bilagBehovForForslag(svar.forslag, sidsteBrugerbesked?.indhold);

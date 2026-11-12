@@ -32,6 +32,8 @@ interface Props {
   onGemFradrag: (fradrag: Fradrag) => Promise<unknown>;
   onGemInvestering: (inv: Investering) => Promise<unknown>;
   onNytBilag?: (bilag: Bilag) => void;
+  /** Alle jobs, så en udgift kan knyttes til et job. */
+  alleJobs?: Job[];
   /** Sat når chatten åbnes fra forsidens spørgeboks, med teksten der skal sendes med det samme. */
   startBesked?: string | null;
   onStartBeskedForbrugt?: () => void;
@@ -71,6 +73,7 @@ export function RevisorChatModal({
   onGemFradrag,
   onGemInvestering,
   onNytBilag,
+  alleJobs,
   startBesked,
   onStartBeskedForbrugt,
   onGaaTil,
@@ -91,6 +94,8 @@ export function RevisorChatModal({
   const [aktivtForslagIndeks, setAktivtForslagIndeks] = useState<number | null>(null);
   /** Øges hver gang modellen tolker en besked som en bekræftelse af kortet. */
   const [bekraeftSignal, setBekraeftSignal] = useState(0);
+  /** Det job, der senest blev oprettet eller brugt i samtalen. Forvalgt til næste udgift. */
+  const [seneresteJobId, setSeneresteJobId] = useState<string | undefined>(undefined);
   const bund = useRef<HTMLDivElement>(null);
 
   const aktivtForslag =
@@ -111,6 +116,7 @@ export function RevisorChatModal({
     setFejl(null);
     setAktivtForslagIndeks(null);
     setBekraeftSignal(0);
+    setSeneresteJobId(undefined);
     setFase(null);
     // Hookens stop-funktion ændrer identitet ved render; modaltilstanden er
     // den eneste ændring, der skal styre denne oprydning.
@@ -381,6 +387,8 @@ export function RevisorChatModal({
                           indkomstAarId={indkomstAar.id}
                           indkomstAarListe={indkomstAarListe}
                           profil={profil}
+                          jobs={alleJobs ?? jobs}
+                          foreslaaetJobId={seneresteJobId}
                           onGemJob={onGemJob}
                           onGemFradrag={onGemFradrag}
                           onGemInvestering={onGemInvestering}
@@ -388,6 +396,8 @@ export function RevisorChatModal({
                           bekraeftSignal={bekraeftSignal}
                           onGemt={(info) => {
                             setAktivtForslagIndeks(null);
+                            if (info?.klassifikation === 'JOB') setSeneresteJobId(info.id);
+                            else if (info?.jobId) setSeneresteJobId(info.jobId);
                             const klassifikation =
                               info?.klassifikation || b.forslag?.klassifikation || 'JOB';
                             const titel = info?.titel || b.forslag?.besked || '';
@@ -408,7 +418,15 @@ export function RevisorChatModal({
                               ...prev,
                               {
                                 rolle: 'assistent',
-                                indhold: `Tak! ${titel ? `"${titel}"` : 'Posteringen'} er nu oprettet.`,
+                                indhold: `Tak! ${titel ? `"${titel}"` : 'Posteringen'} er nu oprettet.${
+                                  klassifikation === 'JOB'
+                                    ? ' Er der udgifter til jobbet, fx parkering, frokost eller broafgift? Skriv dem, så knytter jeg dem til jobbet.'
+                                    : klassifikation === 'FRADRAG'
+                                      ? info?.jobId
+                                        ? ' Udgiften er knyttet til jobbet. Er der flere udgifter eller afgifter til det?'
+                                        : ' Er der flere udgifter?'
+                                      : ''
+                                }`,
                                 handling: {
                                   tekst: faneTekst,
                                   fane,

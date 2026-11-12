@@ -592,6 +592,7 @@ export default function App() {
           onGemFradrag={medFejlhaandtering(d.gemFradrag)}
           onGemInvestering={medFejlhaandtering(d.gemInvestering)}
           onNytBilag={d.tilfoejBilag}
+          alleJobs={d.data.jobs}
           startBesked={chatStartBesked}
           onStartBeskedForbrugt={() => setChatStartBesked(null)}
           onGaaTil={gaaTilFane}

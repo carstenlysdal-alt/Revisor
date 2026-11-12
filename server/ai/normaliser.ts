@@ -94,6 +94,27 @@ export function bilagBehovForForslag(
   return opdagBilagBehov(brugerbesked);
 }
 
+/**
+ * Et job uden booker får brugerens faste booker fra profilen. Det sker her og
+ * ikke kun i prompten, så standarden altid er der, og kortet kan mærke den
+ * som standard, så den er let at fjerne, hvis den ikke passer.
+ */
+export function paafoerStandardBooker(
+  forslag: PosteringForslag,
+  fastBooker: string | undefined | null
+): PosteringForslag {
+  const standard = fastBooker?.trim();
+  if (!standard || forslag.klassifikation !== 'JOB') return forslag;
+  if (forslag.job?.booker?.vaerdi) return forslag;
+  return {
+    ...forslag,
+    job: {
+      ...(forslag.job ?? {}),
+      booker: { vaerdi: standard, sikkerhed: 0.9 },
+    } as PosteringForslag['job'],
+  };
+}
+
 export function navnForForslag(forslag: PosteringForslag): string {
   return (
     forslag.job?.hvervgiver?.vaerdi ||
